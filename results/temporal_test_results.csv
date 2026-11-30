@@ -1,0 +1,6 @@
+model,MAE,RMSE,R2,WAPE_%
+Arps DCA,217.731,261.57,-0.555,67.596
+XGBoost (sensors),442.515,536.112,-5.531,137.382
+XGBoost (sensors + history),92.214,113.857,0.705,28.629
+LSTM (sensors + history),82.596,114.994,0.7,25.642
+Hybrid DCA x XGBoost (sensors),190.519,246.804,-0.384,59.148

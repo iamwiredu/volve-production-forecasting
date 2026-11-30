@@ -1,42 +1,80 @@
-# Volve Production Forecasting: Machine Learning vs Arps Decline Curves
+# Oil production forecasting on the Volve field
 
-**Status: in progress**
+Comparing Arps decline curve analysis, XGBoost and an LSTM for daily oil
+forecasting on Equinor's Volve field (2008-2016), with a leave-one-well-out
+test, SHAP explanations and a hybrid DCA x XGBoost model.
 
-How well can machine learning forecast oil production compared with classical Arps decline-curve analysis, and where does each one fail? This project uses real field data from Equinor's **Volve** field in the Norwegian North Sea.
+## Key results (chronological test set: last 20% of each well's history)
 
-## Why this question
-Arps decline curves assume steady, boundary-dominated flow and fixed operating conditions. Real wells see choke changes, shut-ins, water breakthrough and pressure support from injection. ML models can use these operating variables, but they ignore physics and can extrapolate badly. This project measures both approaches on the same wells and the same held-out period.
+| Model | Inputs | MAE (Sm3/d) | RMSE (Sm3/d) | R2 | WAPE (%) |
+|---|---|---|---|---|---|
+| Arps DCA | time only | 217.7 | 261.6 | -0.56 | 67.6 |
+| XGBoost (sensors) | operating data | 442.5 | 536.1 | -5.53 | 137.4 |
+| Hybrid DCA x XGBoost (sensors) | time + operating data | 190.5 | 246.8 | -0.38 | 59.1 |
+| XGBoost (sensors + history) | + yesterday's production | 92.2 | 113.9 | 0.71 | 28.6 |
+| LSTM (sensors + history), 3 seeds | 14-day sequences | 82.7 (72.1-89.2) | 111.1 (99.3-119.1) | 0.72 (0.68-0.78) | 25.7 (22.4-27.7) |
 
-## Plan
-| Stage | Content | Status |
-|---|---|---|
-| 1 | Load and clean daily production data; monthly rates per well | ✅ Code ready |
-| 2 | Arps hyperbolic baseline, trained on the first 80% of history and tested on the last 20% | ✅ Code and tests ready; running on the data |
-| 3 | ML forecasts (gradient boosting, then LSTM) using lagged rates, on-stream hours, choke size, and wellhead and downhole pressure | ⏳ Next |
-| 4 | Comparison: RMSE, MAPE and cumulative-volume error per well, plus analysis of where each method fails | ⏳ |
-| 5 | Hybrid: use the Arps fit as a feature or a physics constraint for the ML model | ⏳ |
-| 6 | Write-up | ⏳ |
+The first three models never see test-period oil volumes, so they make true
+multi-month forecasts. The last two get yesterday's metered volume every day,
+which makes them one-day-ahead forecasts, an easier task.
 
-## Repository layout
-```
-src/volve/data.py      load and clean the Volve daily production data
-src/volve/arps.py      Arps hyperbolic decline: fitting and forecasting
-src/volve/metrics.py   RMSE, MAPE and cumulative-volume error
-notebooks/01_explore_and_arps_baseline.ipynb
-tests/                 checks that the Arps fit recovers known parameters
-data/                  place the Volve data here (not committed)
-```
+![Hybrid DCA x XGBoost forecast on well F-14](figures/hybrid_F14.png)
 
-## Run it
-```bash
-pip install -r requirements.txt
-pytest
-jupyter notebook notebooks/
-```
-Download the data first. See [data/README.md](data/README.md).
+The full write-up is in [report.pdf](report.pdf).
+
+- **Trees cannot extrapolate.** Training covers the high-rate years and the test
+  period is the low-rate tail. The sensors-only XGBoost stays flat at the lowest
+  levels it saw in training (about 700-800 Sm3/d on F-14 while the well made
+  100-300), so it does worse than DCA. Dropping `DAYS_ON` made this worse
+  (WAPE 153.5%), so well age is not the cause.
+- **Hybrid model.** Letting DCA carry the trend and XGBoost predict the ratio
+  of actual production to the DCA forecast reduced WAPE from 67.6% to 59.1%
+  compared with DCA alone. It beat DCA on 5 of 6 wells.
+- **Most of the one-day-ahead accuracy comes from persistence**, not from the
+  sensors. Adding history cuts XGBoost WAPE from 137% to 29%.
+- **Blind-well test.** A sensors-only model trained on the other wells gave
+  usable estimates for the two long-lived wells, F-14 (WAPE 36%, R2 0.70) and
+  F-12 (43%, R2 0.61). F-11 reached 43% WAPE, but its R2 was negative. The
+  model failed on F-1 C, F-15 D and F-5 (WAPE 124-409%), whose operating ranges
+  differ from the others. In short, it generalised to 2 of 6 wells.
+- **SHAP.** Wellhead pressure, `DAYS_ON` and wellhead temperature dominate. Choke
+  opening pushes predictions up as it increases, which is physically sensible.
+  Downhole pressure ranks last, likely because its gauge is missing on about
+  26% of days.
+
+## Per-well test WAPE (%)
+
+| Well | DCA | XGB sensors | Hybrid | XGB + history | LSTM |
+|---|---|---|---|---|---|
+| 15/9-F-1 C | 32.9 | 206.2 | 20.3 | 20.6 | 21.7 |
+| 15/9-F-11 | 49.1 | 163.4 | 39.0 | 27.9 | 13.9 |
+| 15/9-F-12 | 69.5 | 42.4 | 74.2 | 11.2 | 41.1 |
+| 15/9-F-14 | 112.0 | 316.0 | 72.8 | 78.4 | 10.6 |
+| 15/9-F-15 D | 18.0 | 173.0 | 15.4 | 11.1 | 10.3 |
+| 15/9-F-5 | 10.2 | 49.6 | 9.4 | 20.9 | 3.1 |
+
+## Notes on the data
+
+- 7,998 producing days after cleaning. F-12 (2,836) and F-14 (2,723) dominate.
+- F-5 is labelled as an oil producer for 121 days in 2016, so it is included,
+  even though it was a water injector for most of the field's life.
+- Fitted Arps b values sit on the bounds: about 2 for F-1 C, F-11, F-15 D and
+  F-5, which suggests pressure support from injection, and about 0
+  (exponential) for F-12 and F-14.
+
+## Method
+
+Chronological 80/20 split per well, with the last 15% of training used for
+early stopping. Every ratio and history feature is lagged at least one day.
+Imputation and scaling use statistics from the training rows only.
+
+## Reproduce
+
+1. Download `Volve production data.xlsx` from Equinor and put it in `data/` (see [data/README.md](data/README.md)).
+2. `pip install -r requirements.txt`
+3. Run `volve_production_ml.ipynb`. It is generated from `volve_pipeline.py`
+   by `python make_notebook.py volve_pipeline.py volve_production_ml.ipynb`.
 
 ## Data
-Volve production data © Equinor, released under the Equinor Open Data Licence. The data is not redistributed in this repository.
 
-## Author
-Kwaku Appenteng Wiredu, BSc Petroleum Engineering, KNUST
+Equinor Volve dataset, used under the Equinor Open Data Licence. The data file is not stored in this repository.
