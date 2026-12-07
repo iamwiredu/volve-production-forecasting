@@ -24,14 +24,20 @@ The full write-up is in [report.pdf](report.pdf).
 
 - **Trees cannot extrapolate.** Training covers the high-rate years and the test
   period is the low-rate tail. The sensors-only XGBoost stays flat at the lowest
-  levels it saw in training (about 700-800 Sm3/d on F-14 while the well made
+  levels it saw in training (about 650-850 Sm3/d on F-14 while the well made
   100-300), so it does worse than DCA. Dropping `DAYS_ON` made this worse
   (WAPE 153.5%), so well age is not the cause.
 - **Hybrid model.** Letting DCA carry the trend and XGBoost predict the ratio
   of actual production to the DCA forecast reduced WAPE from 67.6% to 59.1%
-  compared with DCA alone. It beat DCA on 5 of 6 wells.
+  compared with DCA alone, about 13% lower in relative terms. It beat DCA on
+  5 of 6 wells. Its pooled R2 is still negative (-0.38), so over the test
+  period it does worse than predicting the test-period mean: it improves the
+  decline curve but is not yet a good long-range forecast.
 - **Most of the one-day-ahead accuracy comes from persistence**, not from the
   sensors. Adding history cuts XGBoost WAPE from 137% to 29%.
+- **The same floor probably hits XGBoost with history on F-14** (WAPE 78.4%
+  against 10.6% for the LSTM). Yesterday's volumes there fall below anything
+  in training, and its predictions level off above the actual rate.
 - **Blind-well test.** A sensors-only model trained on the other wells gave
   usable estimates for the two long-lived wells, F-14 (WAPE 36%, R2 0.70) and
   F-12 (43%, R2 0.61). F-11 reached 43% WAPE, but its R2 was negative. The
@@ -52,6 +58,11 @@ The full write-up is in [report.pdf](report.pdf).
 | 15/9-F-14 | 112.0 | 316.0 | 72.8 | 78.4 | 10.6 |
 | 15/9-F-15 D | 18.0 | 173.0 | 15.4 | 11.1 | 10.3 |
 | 15/9-F-5 | 10.2 | 49.6 | 9.4 | 20.9 | 3.1 |
+
+The LSTM column here, and the LSTM row in `results/temporal_test_results.csv`,
+come from the single seed-42 run in Cell 10 (pooled WAPE 25.6%). The key
+results table above reports the mean of the three seeds in
+`results/lstm_three_runs.csv` (Cell 14), so the two differ slightly.
 
 ## Notes on the data
 
